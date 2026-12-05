@@ -37,8 +37,10 @@ jobs:
             echo "::error::Secret SUPABASE_DB_URL manquant (GitHub > Settings > Secrets and variables > Actions)."
             exit 1
           fi
+          # le secret a été enregistré avec un retour à la ligne final : on le retire
+          DB_URL=$(printf '%s' "$SUPABASE_DB_URL" | tr -d '\r\n' | sed 's/[[:space:]]*$//')
           for i in 1 2 3; do
-            if psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -tAc "select count(*) from $TABLE" >/dev/null 2>erreur.txt; then
+            if psql "$DB_URL" -v ON_ERROR_STOP=1 -tAc "select count(*) from $TABLE" >/dev/null 2>erreur.txt; then
               echo "Base Supabase lue : le projet reste actif."; exit 0
             fi
             echo "Tentative $i :"; head -c 1200 erreur.txt; echo
