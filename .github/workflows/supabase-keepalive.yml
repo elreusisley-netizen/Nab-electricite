@@ -1,0 +1,56 @@
+name: Supabase – garder le projet actif
+
+# Supabase met en pause les projets gratuits après environ 7 jours sans
+# activité sur la base de données. Cette tâche lit la base tous les 3 jours
+# pour l'en empêcher. Elle utilise le secret SUPABASE_DB_URL déjà configuré
+# pour les migrations (GitHub > Settings > Secrets and variables > Actions).
+# Si elle échoue (croix rouge), le projet est probablement déjà EN PAUSE :
+# ouvrir https://supabase.com/dashboard et cliquer sur « Restore project ».
+
+on:
+  schedule:
+    - cron: "17 6 */3 * *"   # tous les 3 jours vers 7 h (heure de Paris)
+  workflow_dispatch:          # lancement à la main : onglet Actions > Run workflow
+  push:
+    branches: [main]
+    paths: [".github/workflows/supabase-keepalive.yml"]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      TABLE: public.services
+    steps:
+      - name: Lire la base Supabase
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Secret SUPABASE_DB_URL manquant (GitHub > Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          for i in 1 2 3; do
+            if psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -tAc "select count(*) from $TABLE" >/dev/null 2>erreur.txt; then
+              echo "Base Supabase lue : le projet reste actif."; exit 0
+            fi
+            echo "Tentative $i :"; head -c 300 erreur.txt; echo
+            sleep 20
+          done
+          echo "::error::Le projet Supabase ne répond pas. Il est probablement EN PAUSE : ouvre https://supabase.com/dashboard et clique sur « Restore project »."
+          exit 1
+
+      # GitHub coupe les tâches planifiées d'un dépôt sans modification depuis
+      # 60 jours : on la réactive à chaque passage pour qu'elle continue.
+      - name: Garder cette tâche active
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/supabase-keepalive.yml/enable" >/dev/null || true
